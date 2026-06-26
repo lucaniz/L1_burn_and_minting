@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Filecoin L1 — Whole-Network Burn vs Emission</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --panel2:#1c2230; --line:#2d3340;
+    --text:#e6edf3; --muted:#9aa7b4; --accent:#3fb6f7;
+    --burn:#ff6b6b; --emit:#22c55e; --pledge:#f59e0b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  .wrap{max-width:1180px;margin:0 auto;padding:24px}
+  h1{font-size:22px;margin:0 0 2px}
+  h2{font-size:15px;margin:0 0 12px;color:var(--accent);text-transform:uppercase;letter-spacing:.05em}
+  .sub{color:var(--muted);margin:0 0 18px;font-size:13px}
+  .grid{display:grid;gap:16px}
+  .controls{grid-template-columns:repeat(4,1fr)}
+  @media(max-width:900px){.controls{grid-template-columns:1fr 1fr}}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+  .field{margin-bottom:12px}
+  .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+  .field .val{float:right;color:var(--accent);font-variant-numeric:tabular-nums}
+  input[type=range]{width:100%;accent-color:var(--accent)}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:18px 0}
+  @media(max-width:900px){.kpis{grid-template-columns:repeat(2,1fr)}}
+  .kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+  .kpi .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  .kpi .v{font-size:21px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
+  .kpi .d{font-size:11px;color:var(--muted);margin-top:2px}
+  .chartbox{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:16px}
+  .chartbox h3{font-size:13px;margin:0 0 10px;font-weight:600}
+  .chartbox .note{font-size:11px;color:var(--muted);margin-top:8px}
+  canvas{max-height:300px}
+  .snap{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:6px}
+  @media(max-width:900px){.snap{grid-template-columns:1fr 1fr}}
+  .snap div{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px}
+  .snap .k{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  .snap .v{font-size:16px;font-weight:600;margin-top:2px;font-variant-numeric:tabular-nums}
+  details{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 16px}
+  summary{cursor:pointer;color:var(--accent);font-size:13px;font-weight:600;padding:8px 0}
+  pre{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;font-size:11.5px;color:var(--text)}
+  code{color:var(--accent)}
+  .warn{background:rgba(245,158,11,.10);border:1px solid rgba(245,158,11,.35);border-radius:8px;padding:10px 14px;font-size:12.5px;color:var(--text);margin-bottom:16px}
+  a{color:var(--accent)}
+  .foot{color:var(--muted);font-size:11px;margin-top:24px;border-top:1px solid var(--line);padding-top:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Filecoin L1 — Whole-Network Burn vs Emission</h1>
+  <p class="sub">The base Filecoin network: sealed-sector storage (PoRep / WindowPoSt), gas, pledge and block-reward issuance. <strong>This is a different layer from the FOC / Filecoin Pay fee model</strong> — there is no per-TiB "PoRep fee"; sealing shows up as <b>message gas / base-fee burn</b> plus <b>pledge collateral</b>, not a fee. Snapshot values are real (Filecoin Data Portal, 24 Jun 2026); the forward curves are a projection from today.</p>
+
+  <div class="warn">⚠ The cumulative <b>history</b> chart needs the full <code>daily_network_metrics</code> time series (a parquet read), which isn't fetchable in this build. Below: real current snapshot + a forward projection from it. The query to populate the full historical curve is at the bottom.</div>
+
+  <h2>Current network snapshot (24 Jun 2026)</h2>
+  <div class="snap">
+    <div><div class="k">Cumulative FIL burnt</div><div class="v">42.3M FIL</div></div>
+    <div><div class="k">Cumulative FIL mined</div><div class="v">403.2M FIL</div></div>
+    <div><div class="k">Daily burn</div><div class="v">~2,770 FIL</div></div>
+    <div><div class="k">Daily emission</div><div class="v">~62,436 FIL</div></div>
+    <div><div class="k">Quality-adj. power</div><div class="v">14.7 EiB</div></div>
+    <div><div class="k">Raw power</div><div class="v">1.66 EiB</div></div>
+    <div><div class="k">Pledge locked</div><div class="v">76.8M FIL</div></div>
+    <div><div class="k">FIL price</div><div class="v">$0.76</div></div>
+  </div>
+
+  <div class="grid controls" style="margin-top:18px">
+    <div class="panel">
+      <h2>Projection inputs</h2>
+      <div class="field"><label>Horizon (years) <span class="val" id="hv">5</span></label><input type="range" id="h" min="1" max="10" step="1" value="5"></div>
+      <div class="field"><label>FIL price (USD) <span class="val" id="pv">$0.76</span></label><input type="range" id="p" min="0.2" max="20" step="0.02" value="0.76"></div>
+    </div>
+    <div class="panel">
+      <h2>Burn</h2>
+      <div class="field"><label>Current daily burn (FIL) <span class="val" id="bv">2,770</span></label><input type="range" id="b" min="0" max="10000" step="50" value="2770"></div>
+      <div class="field"><label>Burn growth (%/yr) <span class="val" id="gv">0%</span></label><input type="range" id="g" min="-20" max="50" step="1" value="0"></div>
+    </div>
+    <div class="panel">
+      <h2>Emission</h2>
+      <div class="field"><label>Current daily emission (FIL) <span class="val" id="ev">62,436</span></label><input type="range" id="e" min="20000" max="90000" step="500" value="62436"></div>
+      <div class="field"><label>Half-life (years) <span class="val" id="hlv">6</span></label><input type="range" id="hl" min="2" max="12" step="0.5" value="6"></div>
+      <p class="note" style="font-size:11px;color:var(--muted)">Simple-minting decay only (ignores baseline minting), same simplification as the FIP-1249 explorer.</p>
+    </div>
+    <div class="panel">
+      <h2>About</h2>
+      <p class="note" style="font-size:11.5px;color:var(--muted)">Projects, from today forward, the cumulative new FIL <b>minted</b> (block rewards, decaying) versus <b>burnt</b> (network-wide gas/base-fee + penalties). Net = emission − burn. PoRep/WindowPoSt costs are inside the burn (gas) and the separate pledge lockup, not a fee line.</p>
+    </div>
+  </div>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="chartbox">
+    <h3>Projected cumulative FIL — new emission vs burn (from today, forward)</h3>
+    <canvas id="projChart"></canvas>
+    <div class="note">Forward projection anchored to the 24 Jun 2026 snapshot. Emission decays on the chosen half-life; burn grows at the chosen rate. The gap is net new FIL entering supply.</div>
+  </div>
+
+  <div class="chartbox">
+    <h3>Annual flows — emission vs burn ($M)</h3>
+    <canvas id="annualChart"></canvas>
+    <div class="note">Per-year minted vs burnt, valued at the chosen FIL price.</div>
+  </div>
+
+  <details>
+    <summary>Populate the full historical cumulative chart (duckdb)</summary>
+    <p style="font-size:12.5px;color:var(--muted)">Run this to get the whole-network burn/emission time series, then the cumulative <code>burnt_fil</code> / <code>mined_fil</code> columns plot directly:</p>
+    <pre>import duckdb
+duckdb.sql("""
+SELECT date, burnt_fil, mined_fil, pledge_collateral_fil,
+       protocol_revenue_fil  AS daily_burn,
+       block_rewards_fil     AS daily_emission,
+       quality_adjusted_power_pibs AS qap_pib
+FROM 'https://data.filecoindataportal.xyz/daily_network_metrics.parquet'
+ORDER BY date
+""").df()</pre>
+    <p style="font-size:12px;color:var(--muted)">Columns: <code>burnt_fil</code> / <code>mined_fil</code> are end-of-day <b>cumulative</b> totals; <code>protocol_revenue_fil</code> is the daily total burn. Source: Filecoin Data Portal — <a href="https://filecoindataportal.xyz">filecoindataportal.xyz</a>.</p>
+  </details>
+
+  <div class="foot">
+    Whole-network base-layer view, distinct from the FOC fee calculator (<code>index.html</code>). Snapshot from <code>daily_network_metrics</code> (Filecoin Data Portal), 24 Jun 2026. Forward curves are an illustrative projection (simple-minting emission decay; burn held/grown at the chosen rate) — not a forecast. Named daily burn components (base-fee / penalties) under-capture the chain-level total, so the authoritative figure used here is <code>protocol_revenue_fil</code> (= daily change in <code>burnt_fil</code>).
+  </div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const C=getComputedStyle(document.documentElement), col=n=>C.getPropertyValue('--'+n).trim();
+let projChart, annualChart;
+function fmt(x){const a=Math.abs(x);if(a>=1e6)return (x/1e6).toFixed(1)+'M';if(a>=1e3)return (x/1e3).toFixed(0)+'k';return x.toFixed(0);}
+
+function recompute(){
+  const H=+$('h').value, price=+$('p').value, B0=+$('b').value, gB=+$('g').value/100, E0=+$('e').value, hl=+$('hl').value;
+  $('hv').textContent=H; $('pv').textContent='$'+price.toFixed(2); $('bv').textContent=B0.toLocaleString();
+  $('gv').textContent=(gB*100).toFixed(0)+'%'; $('ev').textContent=E0.toLocaleString(); $('hlv').textContent=hl;
+
+  // cumulative over [0,T years]: emission decays (half-life hl), burn compounds at gB
+  const cumE=T=>E0*365*(hl/Math.LN2)*(1-Math.pow(0.5,T/hl));
+  const cumB=T=> gB===0 ? B0*365*T : B0*365*(Math.pow(1+gB,T)-1)/Math.log(1+gB);
+
+  const labels=[], emi=[], burn=[], net=[];
+  for(let y=0;y<=H;y++){ labels.push('Yr '+y); emi.push(cumE(y)); burn.push(cumB(y)); net.push(cumE(y)-cumB(y)); }
+
+  const totE=cumE(H), totB=cumB(H), totNet=totE-totB;
+  $('kpis').innerHTML=`
+    <div class="kpi"><div class="k">New emission · ${H}y</div><div class="v">${fmt(totE)} FIL</div><div class="d">$${fmt(totE*price)} at $${price.toFixed(2)}</div></div>
+    <div class="kpi"><div class="k">Burn · ${H}y</div><div class="v">${fmt(totB)} FIL</div><div class="d">$${fmt(totB*price)} · ${(100*totB/totE).toFixed(1)}% of emission</div></div>
+    <div class="kpi"><div class="k">Net new FIL · ${H}y</div><div class="v">${fmt(totNet)} FIL</div><div class="d">emission − burn</div></div>
+    <div class="kpi"><div class="k">Burn vs FOC fees</div><div class="v">${fmt(totB)} FIL</div><div class="d">L1 burn dwarfs FOC fee burn (~54 FIL to date)</div></div>`;
+
+  // cumulative line chart
+  const lineOpts={responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:col('muted'),boxWidth:12,font:{size:10}}}},scales:{x:{ticks:{color:col('muted'),font:{size:10}},grid:{color:'rgba(255,255,255,.04)'}},y:{ticks:{color:col('muted'),font:{size:10}},grid:{color:'rgba(255,255,255,.06)'},title:{display:true,text:'cumulative FIL',color:col('muted')}}}};
+  const dataLine={labels,datasets:[
+    {label:'New emission',data:emi,borderColor:col('emit'),backgroundColor:'rgba(34,197,94,.12)',fill:true,tension:.2},
+    {label:'Burn',data:burn,borderColor:col('burn'),backgroundColor:'rgba(255,107,107,.12)',fill:true,tension:.2},
+    {label:'Net new FIL',data:net,borderColor:col('accent'),backgroundColor:'transparent',borderDash:[5,4],tension:.2},
+  ]};
+  if(projChart){projChart.data=dataLine;projChart.options=lineOpts;projChart.update();}
+  else projChart=new Chart($('projChart'),{type:'line',data:dataLine,options:lineOpts});
+
+  // annual bars ($M)
+  const yr=[], aEmi=[], aBurn=[];
+  for(let y=1;y<=H;y++){ yr.push('Yr '+y); aEmi.push((cumE(y)-cumE(y-1))*price/1e6); aBurn.push((cumB(y)-cumB(y-1))*price/1e6); }
+  const barOpts={responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:col('muted'),boxWidth:12,font:{size:10}}}},scales:{x:{ticks:{color:col('muted'),font:{size:10}},grid:{color:'rgba(255,255,255,.04)'}},y:{ticks:{color:col('muted'),font:{size:10}},grid:{color:'rgba(255,255,255,.06)'},title:{display:true,text:'$M / year',color:col('muted')}}}};
+  const dataBar={labels:yr,datasets:[
+    {label:'Emission ($M)',data:aEmi,backgroundColor:col('emit')},
+    {label:'Burn ($M)',data:aBurn,backgroundColor:col('burn')},
+  ]};
+  if(annualChart){annualChart.data=dataBar;annualChart.options=barOpts;annualChart.update();}
+  else annualChart=new Chart($('annualChart'),{type:'bar',data:dataBar,options:barOpts});
+}
+['h','p','b','g','e','hl'].forEach(id=>$(id).addEventListener('input',recompute));
+recompute();
+</script>
+</body>
+</html>
